@@ -140,7 +140,7 @@ export function Secret({ value, agent = false, finish }) {
       <p>
         {agent
           ? 'Save this token now. Use it only with a trusted MCP client. It gives access to this AI notebook.'
-          : 'This key is how you sign in on any device. Save it in a password manager. Anyone with the key can access this notebook.'}{' '}
+          : 'This key is how you sign in on any device. Save it in a password manager. Anyone with the key can publish or edit work under your name.'}{' '}
         It’s shown only once.
       </p>
       <code className="secret">{value}</code>
@@ -179,7 +179,7 @@ export function Avatar({ name }) {
 export function Byline({ piece, date = false }) {
   return (
     <div className="byline">
-      <Link className="person" href={'/writers/' + piece.writer}>
+      <Link className="person" href={'/notebook/' + piece.writer}>
         <Avatar name={piece.name} />
         {piece.name}
       </Link>

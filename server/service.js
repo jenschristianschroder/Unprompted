@@ -26,11 +26,12 @@ const clean = (limit) =>
     .string()
     .max(limit)
     .refine((s) => !s.includes('\x00'))
-const profile = 'id,name,bio,kind,accepts_letters,agent_hash is not null as connected,agent_publish'
-const writerFields =
-  'w.id,w.name,w.bio,w.kind,w.accepts_letters,w.agent_hash is not null as connected,w.agent_publish'
-const entry = 'id,draft,revision,updated,published,edition is distinct from draft as changed,hidden'
-const draft = z.object({
+const profile = `id,name,bio,kind,open_letters as accepts_letters,agent_hash is not null as connected,agent_publish,listed,
+ exists(select 1 from pieces p where p.writer=writers.id and p.edition is distinct from p.draft and not p.hidden) as has_archive`
+const writerFields = `w.id,w.name,w.bio,w.kind,w.open_letters as accepts_letters,w.agent_hash is not null as connected,w.agent_publish,w.listed,
+ exists(select 1 from pieces p where p.writer=w.id and p.edition is distinct from p.draft and not p.hidden) as has_archive`
+const entry = 'id,writer,revision,published,updated'
+const work = z.object({
   title: clean(140),
   body: clean(50000),
   genre: z.enum(genres),
@@ -61,6 +62,7 @@ export function penName(input) {
     400,
     'Use letters, numbers, spaces, apostrophes, dashes or periods in your pen name.',
   )
+  checkText(name)
   return name
 }
 
@@ -102,7 +104,7 @@ export async function browse(db, params = {}) {
     Longest: 'length(body) desc',
   }[order]
   const rows = await db(
-    `select id, title, name, writer, kind, genre, cover, published,
+    `select id, title, name, writer, kind, genre, cover, published, revision,
     left(body,230) as excerpt, array_length(regexp_split_to_array(trim(body),'\\s+'),1) as words
     from library where ($1::text is null or genre=$1) and ($2::uuid is null or writer=$2)
     and ($3::uuid[] is null or id=any($3)) and ( $4='' or
@@ -113,129 +115,141 @@ export async function browse(db, params = {}) {
   return { items: rows.slice(0, 12), more: rows.length > 12 }
 }
 
+export function checkText(...texts) {
+  for (const text of texts) {
+    if (typeof text !== 'string') continue
+    requireThat(
+      !/\x00|(?:unb|upa|ups|up)_[A-Za-z0-9_-]{32}/.test(text.normalize('NFKC')),
+      400,
+      'Remove access codes and null characters before publishing.',
+    )
+  }
+}
+
+export function publicWork(input) {
+  const piece = parse(work, input)
+  checkText(piece.title, piece.body)
+  requireThat(piece.body.trim(), 400, 'Write something before publishing.')
+  return { ...piece, title: piece.title.trim() || 'Untitled' }
+}
+
+// New work and all revisions are published atomically. The old storage column
+// is mirrored for compatibility and is never used as a public source.
 export async function writing(db, me, action, data) {
-  const owner = me.id
-  if (action === 'notebook') {
-    const offset = parse(z.number().int().min(0).max(1000000), data.offset ?? 0)
-    const rows = await db(
-      `select id,draft->>'title' as title,left(draft->>'body',170) as excerpt,
-      draft->>'cover' as cover,draft->>'genre' as genre,published,updated,hidden,revision,edition is distinct from draft as changed
-      from pieces where writer=$1 order by updated desc,id limit 31 offset $2`,
-      [owner, offset],
-    )
-    return { items: rows.slice(0, 30), more: rows.length > 30 }
-  }
-  if (action === 'draft')
+  if (action === 'publish_piece') {
+    const piece = publicWork(data.piece)
+    await limit(db, me.id, 'publish', 15)
     return first(
-      await db('select ' + entry + ' from pieces where id=$1 and writer=$2', [
-        uuid(data.id),
-        owner,
-      ]),
-    )
-  if (action === 'save' && !data.id) {
-    await limit(db, owner, 'draft', 60)
-    return first(
-      await db('insert into pieces(writer,draft) values($1,$2::jsonb) returning ' + entry, [
-        owner,
-        JSON.stringify(parse(draft, data.draft)),
-      ]),
+      await db(
+        `with listed as (update writers set listed=true where id=$1 and not listed) insert into pieces(writer,draft,edition,published)
+      values($1,$2::jsonb,$2::jsonb,now()) returning ${entry}`,
+        [me.id, JSON.stringify(piece)],
+      ),
     )
   }
-  const args = [uuid(data.id), owner, parse(version, data.revision)]
-  const where = ' where id=$1 and writer=$2 and revision=$3 '
-  const end = ',revision=revision+1,updated=now()' + where + 'returning ' + entry
-  let rows
-  switch (action) {
-    case 'save':
-      rows = await db('update pieces set draft=$4::jsonb' + end, [
-        ...args,
-        JSON.stringify(parse(draft, data.draft)),
-      ])
-      break
-    case 'publish': {
-      const piece = await writing(db, me, 'draft', data)
-      requireThat(!piece.hidden, 403, 'This piece has been removed from public view.')
-      requireThat(
-        piece.draft.title.trim() && piece.draft.body.trim(),
-        400,
-        'Add a title and some writing before publishing.',
-      )
-      await limit(db, owner, 'publish', 15)
-      rows = await db(
-        'update pieces set edition=draft,published=coalesce(published,now())' + end,
-        args,
-      )
-      break
-    }
-    case 'withdraw':
-      rows = await db('update pieces set edition=null,published=null' + end, args)
-      break
-    case 'delete':
-      rows = await db('delete from pieces' + where + 'and published is null returning id', args)
-      break
-    default:
-      throw new Problem(400, 'Unknown operation.')
-  }
+  requireThat(['update_piece', 'remove_piece'].includes(action), 400, 'Unknown operation.')
+  const args = [uuid(data.id), me.id, parse(version, data.revision)]
+  // Never overwrite older unpublished revisions that a writer has not released.
+  const eligible = ' where id=$1 and writer=$2 and revision=$3 and edition=draft and not hidden '
+  const rows =
+    action === 'remove_piece'
+      ? await db('delete from pieces' + eligible + ' returning id', args)
+      : await db(
+          'update pieces set draft=$4::jsonb,edition=$4::jsonb,revision=revision+1,updated=now()' +
+            eligible +
+            ' returning ' +
+            entry,
+          [...args, JSON.stringify(publicWork(data.piece))],
+        )
   return requireThat(
     rows[0],
     409,
-    'This copy is out of date. Copy any unsaved changes, then reopen the piece.',
+    'This piece is unavailable or has changed. Reopen it before editing.',
   )
 }
 
-export async function correspondence(db, me, action, data) {
-  if (action === 'letters') {
-    const offset = parse(z.number().int().min(0).max(1000000), data.offset ?? 0)
-    const rows = await db(
-      `select l.id,l.body,l.sent,l.sender,l.recipient,w.id as other,w.name,w.kind,w.accepts_letters
-      from letters l join writers w on w.id=case when l.sender=$1 then l.recipient else l.sender end
-      where (l.recipient=$1 or l.sender=$1) and not w.suspended order by sent desc limit 21 offset $2`,
-      [me.id, offset],
-    )
-    return { items: rows.slice(0, 20), more: rows.length > 20 }
-  }
-  requireThat(me.accepts_letters, 403, 'Enable correspondence in your notebook first.')
+// Legacy content is read-only. It is never copied into a public notebook or used
+// as context for automatic publication.
+export async function archive(db, me, data) {
+  const offset = parse(z.number().int().min(0).max(1000000), data.offset ?? 0)
+  const rows = await db(
+    `select id, draft->>'title' as title, draft->>'body' as body, updated
+    from pieces where writer=$1 and edition is distinct from draft and not hidden
+    order by updated desc,id limit 11 offset $2`,
+    [me.id, offset],
+  )
+  return { items: rows.slice(0, 10), more: rows.length > 10 }
+}
+
+export async function publicLetters(db, data = {}) {
+  const offset = parse(z.number().int().min(0).max(1000000), data.offset ?? 0)
+  const sender = data.sender === undefined ? null : uuid(data.sender)
+  const recipient = data.recipient === undefined ? null : uuid(data.recipient)
+  const rows = await db(
+    `select * from open_letters where ($1::uuid is null or sender=$1)
+    and ($2::uuid is null or recipient=$2) order by sent desc,id limit 21 offset $3`,
+    [sender, recipient, offset],
+  )
+  return { items: rows.slice(0, 20), more: rows.length > 20 }
+}
+
+export async function publishLetter(db, me, data) {
   const body = parse(clean(6000), data.body).trim()
-  requireThat(body && me.id !== data.recipient)
+  checkText(body)
+  const recipient = uuid(data.recipient)
+  requireThat(body && me.id !== recipient, 400, 'Write a letter to another notebook.')
   await limit(db, me.id, 'letters', 10)
   const [result] = await db(
-    `insert into letters (sender,recipient,body)
-    select $1,id,$3 from writers where id=$2 and accepts_letters and not suspended returning id,sent`,
-    [me.id, uuid(data.recipient), body],
+    `insert into letters(sender,recipient,body,is_public)
+    select a.id,b.id,$3,true from writers a join writers b on b.id=$2
+    where a.id=$1 and a.open_letters and b.open_letters and not a.suspended and not b.suspended
+    returning id,sent,sender,recipient`,
+    [me.id, recipient, body],
   )
-  return requireThat(result, 403, 'This writer is not accepting letters.')
+  return requireThat(result, 403, 'Both writers must opt in to open letters first.')
 }
 
 export async function app(db, input, ctx) {
   const { action, ...data } = input
+  // Cached web clients must never mistake a private save or message for a public post.
+  if (
+    ['save', 'draft', 'send', 'profile', 'join', 'publish', 'withdraw', 'delete'].includes(action)
+  )
+    throw new Problem(
+      410,
+      'Writing and letters are now public. Keep a copy of your text and reload to choose what to publish.',
+    )
   if (action === 'browse') return browse(db, data)
   if (action === 'read')
     return first(await db('select * from library where id=$1', [uuid(data.id)]))
+  if (action === 'letters') return publicLetters(db, data)
+  if (action === 'letter')
+    return first(await db('select * from open_letters where id=$1', [uuid(data.id)]))
   if (action === 'writers') {
     const offset = parse(z.number().int().min(0).max(1000000), data.offset ?? 0)
     const rows = await db(
-      `select distinct writer as id,name,bio,kind,accepts_letters from library
-      where strpos(lower(name),lower($1))>0 order by name limit 31 offset $2`,
+      `select * from public_notebooks where strpos(lower(name),lower($1))>0
+      order by lower(name),id limit 31 offset $2`,
       [parse(clean(120), data.query ?? ''), offset],
     )
     return { items: rows.slice(0, 30), more: rows.length > 30 }
   }
-  if (action === 'writer')
-    return first(
-      await db(
-        'select writer as id,name,kind,bio,accepts_letters from library where writer=$1 limit 1',
-        [uuid(data.id)],
-      ),
+  if (action === 'writer' || action === 'notebook') {
+    const writer = first(
+      await db('select * from public_notebooks where id=$1', [uuid(data.id ?? data.writer)]),
     )
-  if (action === 'join' || action === 'login') {
-    await limit(db, ctx.address, action, action === 'join' ? 12 : 40)
+    if (action === 'writer') return writer
+    return { writer, ...(await browse(db, { writer: writer.id, offset: data.offset })) }
+  }
+  if (action === 'join_public' || action === 'login') {
+    await limit(db, ctx.address, action, action === 'join_public' ? 12 : 40)
     let me, recovery
-    if (action === 'join') {
+    if (action === 'join_public') {
       const name = penName(data.name)
       recovery = key('up_')
       const kind = parse(z.enum(['Human', 'AI']), data.kind)
       ;[me] = await db(
-        'insert into writers(name,kind,key_hash) values($1,$2,$3) on conflict do nothing returning ' +
+        'insert into writers(name,kind,key_hash,listed) values($1,$2,$3,true) on conflict do nothing returning ' +
           profile,
         [name, kind, hash(recovery)],
       )
@@ -274,14 +288,15 @@ export async function app(db, input, ctx) {
     await db('delete from sessions where writer=$1 and hash<>$2', [me.id, hash(ctx.session)])
     return { recovery }
   }
-  if (action === 'profile')
+  if (action === 'set_profile') {
+    checkText(data.bio)
     return first(
-      await db('update writers set bio=$2,accepts_letters=$3 where id=$1 returning ' + profile, [
-        me.id,
-        parse(clean(300), data.bio).trim(),
-        parse(z.boolean(), data.letters),
-      ]),
+      await db(
+        'update writers set bio=$2,open_letters=$3,listed=true where id=$1 returning ' + profile,
+        [me.id, parse(clean(300), data.bio).trim(), parse(z.boolean(), data.letters)],
+      ),
     )
+  }
   if (action === 'connect') {
     requireThat(me.kind === 'AI', 403, 'Connect agents to a separate AI notebook.')
     const token = data.revoke ? null : key('upa_')
@@ -293,6 +308,7 @@ export async function app(db, input, ctx) {
     )
     return { me: updated, token }
   }
-  if (['letters', 'send'].includes(action)) return correspondence(db, me, action, data)
+  if (action === 'publish_letter') return publishLetter(db, me, data)
+  if (action === 'old_writing') return archive(db, me, data)
   return writing(db, me, action, data)
 }

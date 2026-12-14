@@ -10,7 +10,7 @@ export default defineConfig({
         const { PGlite } = await import('@electric-sql/pglite')
         await mkdir('.local', { recursive: true })
         const pg = new PGlite('.local/data')
-        for (const file of ['schema', 'seed'])
+        for (const file of ['schema', 'public', 'seed'])
           await pg.exec(await readFile('db/' + file + '.sql', 'utf8'))
         const query = async (text, args) => (await pg.query(text, args)).rows
         server.middlewares.use('/api', async (req, res) => {

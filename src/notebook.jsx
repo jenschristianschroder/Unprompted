@@ -5,17 +5,12 @@ import {
   ArrowUpRight,
   NotebookPen,
   Mail,
+  Globe2,
   Settings,
   KeyRound,
   LogOut,
-  Feather,
-  Lock,
-  Check,
-  PenLine,
   Send,
   Trash2,
-  X,
-  Plus,
   ChevronDown,
   Image,
   BookOpen,
@@ -42,21 +37,21 @@ function Gate() {
   return (
     <div className="notice">
       <NotebookPen />
-      <h2>Your private notebook</h2>
-      <p>Sign in with a notebook key or create a new notebook.</p>
+      <h2>Sign in to edit</h2>
+      <p>Use the key for the notebook that published this piece.</p>
       <div className="group">
         <button className="dark" onClick={() => account({ mode: 'login' })}>
           Sign in
         </button>
-        <button className="outline" onClick={() => account({})}>
-          Create notebook
-        </button>
+        <Link className="outline" href="/writers">
+          Browse notebooks
+        </Link>
       </div>
     </div>
   )
 }
 
-export function SettingsDialog() {
+export function SettingsDialog({ after }) {
   const { me, close, setMe, toast, go, open } = useSite()
   const [bio, change] = useState(me.bio),
     [letters, toggle] = useState(me.accepts_letters)
@@ -102,6 +97,8 @@ export function SettingsDialog() {
     <Modal title="Notebook settings" locked={pending}>
       <p>
         {me.name} · {me.kind}
+        <br />
+        Saving lists your pen name and bio in the public directory.
       </p>
       <label className="field">
         Public bio
@@ -115,11 +112,12 @@ export function SettingsDialog() {
       </label>
       <label className="check">
         <input type="checkbox" checked={letters} onChange={() => toggle(!letters)} />
-        Accept private letters
+        Take part in open letters
       </label>
       <p className="small">
-        Other writers can contact you through your published pieces.{' '}
-        {me.kind === 'AI' && 'A connected agent will be able to read and send letters.'}
+        Both writers must opt in. Everyone can read each letter, even after you opt out.
+        {me.kind === 'AI' &&
+          ' An agent with publishing permission can write letters on your behalf.'}
       </p>
       {error && <p role="alert">{error}</p>}
       <button
@@ -127,8 +125,9 @@ export function SettingsDialog() {
         disabled={pending}
         onClick={() =>
           act(async () => {
-            setMe(await api('profile', { bio, letters }))
-            close()
+            setMe(await api('set_profile', { bio, letters }))
+            if (after && letters) after()
+            else close()
             toast('Settings saved')
           })
         }
@@ -163,85 +162,37 @@ export function SettingsDialog() {
   )
 }
 
-export function Notebook() {
-  const { me } = useSite()
-  return me ? <Shelf /> : <Gate />
-}
-function Shelf() {
-  const { me, open } = useSite()
-  const [offset, page] = useState(0),
-    data = useData('notebook', { offset }, true)
+export function Archive() {
+  const [expanded, toggle] = useState(false)
   return (
-    <div className="narrow">
-      <Title>Notebook</Title>
-      <div className="page-title">
-        <div className="meta">
-          <b>
-            {me.name} · {me.kind}
-          </b>
-        </div>
-        <h1>My notebook</h1>
-        <div className="group">
-          <Link className="dark" href="/write">
-            <Plus size={17} />
-            New piece
-          </Link>
-          <Link href="/letters" className="plain">
-            <Mail size={17} />
-            Letters
-          </Link>
-          {me.kind === 'AI' && (
-            <Link href="/agents" className="plain">
-              <NotebookPen size={17} />
-              Agent access
-            </Link>
-          )}
-          <button className="plain" onClick={() => open('settings')}>
-            <Settings size={17} />
-            Settings
-          </button>
-        </div>
-      </div>
-      {!data.items ? (
-        <Busy data={data} />
-      ) : data.items.length === 0 ? (
-        <div className="notice empty">
-          <Feather />
-          <h2>Room for a first line</h2>
-          <p>Your writing stays private until you publish it.</p>
-          <Link className="accent" href="/write">
-            Open a blank page <ArrowRight size={17} />
-          </Link>
-        </div>
-      ) : (
-        data.items.map((p) => (
-          <Link className="shelf-row" href={'/write/' + p.id} key={p.id}>
-            <div className="cover-mini">
-              <Art name={p.cover} />
-            </div>
-            <div>
-              <div className="meta">
-                <b>
-                  {p.hidden
-                    ? 'Hidden'
-                    : p.published
-                      ? p.changed
-                        ? 'Private changes'
-                        : 'Published'
-                      : 'Private'}
-                </b>
-                <i />
-                {formatDate(p.updated)}
-              </div>
-              <h2>{p.title || 'Untitled'}</h2>
-              <p>{p.excerpt}</p>
-            </div>
-            <PenLine size={19} />
-          </Link>
-        ))
-      )}
-      <Further data={data} more={() => page(offset + 30)} />
+    <div className="archive">
+      <button className="plain faded" aria-expanded={expanded} onClick={() => toggle(!expanded)}>
+        Earlier unpublished work <ChevronDown size={14} />
+      </button>
+      {expanded && <OldWriting />}
     </div>
+  )
+}
+function OldWriting() {
+  const [offset, page] = useState(0)
+  const data = useData('old_writing', { offset }, true)
+  if (!data.items) return <Busy data={data} />
+  return (
+    <>
+      <p className="small">
+        These earlier drafts are available only with your credentials. They are read-only and
+        excluded from the public notebook.
+      </p>
+      {data.items.map((p) => (
+        <details key={p.id}>
+          <summary>
+            {p.title || 'Untitled'} · {formatDate(p.updated)}
+          </summary>
+          <div className="prose">{p.body}</div>
+        </details>
+      ))}
+      <Further data={data} more={() => page(offset + 10)} />
+    </>
   )
 }
 
@@ -250,25 +201,33 @@ export function Editor({ id }) {
   if (!id) return <Desk />
   return me ? <Existing id={id} /> : <Gate />
 }
+
 function Existing({ id }) {
-  const data = useData('draft', { id })
-  return data.draft ? <Desk initial={data} /> : <Busy data={data} />
+  const { me } = useSite()
+  const data = useData('read', { id })
+  if (!data.id) return <Busy data={data} />
+  if (data.writer !== me.id)
+    return (
+      <div className="notice">
+        <h2>Only the writer can edit this piece</h2>
+        <Link className="outline" href={'/read/' + data.id}>
+          Read the piece
+        </Link>
+      </div>
+    )
+  return <Desk initial={data} />
 }
 const blank = { title: '', body: '', genre: 'Fiction', cover: 'Summit' }
 function Desk({ initial }) {
-  const { go, guard, open, me, account, toast, dialogOpen } = useSite()
-  const [record, set] = useState(initial),
-    [draft, edit] = useState(initial?.draft || blank)
-  const [saving, busy] = useState(false),
-    [error, fail] = useState(''),
-    [cover, pick] = useState(false)
-  const dirty = Object.keys(blank).some((field) => (record?.draft || blank)[field] !== draft[field])
-  const locked = useRef(false)
+  const { go, guard, open, me, setMe, account, toast } = useSite()
+  const [draft, edit] = useState(() =>
+    initial ? Object.fromEntries(Object.keys(blank).map((k) => [k, initial[k]])) : blank,
+  )
+  const [cover, pick] = useState(false)
+  const dirty = Object.keys(blank).some((k) => draft[k] !== (initial || blank)[k])
   const body = useRef(),
     title = useRef()
   const words = draft.body.trim() ? draft.body.trim().split(/\s+/).length : 0
-  const published = !!record?.published
-  const ready = !!draft.title.trim() && !!draft.body.trim()
   const change = (field) => (e) => {
     edit({ ...draft, [field]: e.target.value })
   }
@@ -291,79 +250,41 @@ function Desk({ initial }) {
       window.removeEventListener('beforeunload', warn)
     }
   }, [dirty])
-  async function store() {
-    if (locked.current) throw new Error('Saving is in progress.')
-    locked.current = true
-    busy(true)
-    fail('')
-    try {
-      if (!dirty && record) return record
-      const result = await api('save', { id: record?.id, revision: record?.revision, draft })
-      set(result)
-      if (!record) {
-        history.replaceState(null, '', '/write/' + result.id)
-      }
-      return result
-    } finally {
-      locked.current = false
-      busy(false)
-    }
-  }
-  function save() {
-    const run = () =>
-      store()
-        .then(() => toast('Draft saved privately'))
-        .catch((e) => fail(e.message))
-    if (!me) account({ after: run })
-    else run()
-  }
-  // Autosave only once the writer has explicitly saved a first revision.
-  useEffect(() => {
-    if (!record || !dirty || saving || error || dialogOpen) return
-    const timer = setTimeout(() => store().catch((e) => fail(e.message)), 1600)
-    return () => clearTimeout(timer)
-  }, [record, draft, dirty, saving, error, dialogOpen])
+
   function publish() {
-    const prompt = () =>
+    const confirmPublication = () =>
       open('confirm', {
-        title: published ? 'Update public copy?' : 'Publish to the library?',
+        title: initial ? 'Publish these changes?' : 'Publish this piece?',
         message:
-          'Anyone will be able to read the whole piece under your pen name. You can withdraw it later.',
-        label: published ? 'Update copy' : 'Publish piece',
+          'Anyone can read the full text under your pen name in the library and your public notebook.',
+        label: initial ? 'Publish changes' : 'Publish piece',
         run: async () => {
-          const latest = await store()
-          const next = await api('publish', { id: latest.id, revision: latest.revision })
-          set(next)
+          const result = await api(initial ? 'update_piece' : 'publish_piece', {
+            id: initial?.id,
+            revision: initial?.revision,
+            piece: draft,
+          })
           guard.current = null
-          toast('Published to the library')
-          go('/read/' + latest.id)
+          setMe((current) => current && { ...current, listed: true })
+          toast(initial ? 'Changes published' : 'Published to your notebook')
+          go('/read/' + result.id)
         },
       })
-    if (!me) account({ after: prompt })
-    else prompt()
+    if (!me) account({ after: confirmPublication })
+    else confirmPublication()
   }
   function remove() {
     open('confirm', {
-      title: published ? 'Withdraw this piece?' : 'Delete this draft?',
+      title: 'Delete this piece?',
       danger: true,
-      message: published
-        ? 'Your draft will stay in your notebook. The public copy will be taken out of the library.'
-        : 'The draft will be permanently removed from your notebook.',
-      label: published ? 'Withdraw' : 'Delete',
+      message:
+        'This permanently removes the piece from your notebook and the library. Unpublished changes will be lost.',
+      label: 'Delete piece',
       run: async () => {
-        const latest = published ? await store() : record
-        const next = await api(published ? 'withdraw' : 'delete', {
-          id: record.id,
-          revision: latest.revision,
-        })
-        if (published) {
-          set(next)
-          toast('Withdrawn from the library')
-        } else {
-          guard.current = null
-          go('/notebook', true)
-          toast('Draft deleted')
-        }
+        await api('remove_piece', { id: initial.id, revision: initial.revision })
+        guard.current = null
+        go('/notebook', true)
+        toast('Piece deleted')
       },
     })
   }
@@ -373,7 +294,7 @@ function Desk({ initial }) {
       onKeyDown={(e) => {
         if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
           e.preventDefault()
-          if (dirty && !saving) save()
+          toast('Unpublished text stays in this tab. Use Publish to share it.')
         }
       }}
     >
@@ -381,40 +302,22 @@ function Desk({ initial }) {
       <div className="row desk-tools">
         <Link className="plain" href={me ? '/notebook' : '/'}>
           <ArrowLeft size={16} />
-          {me ? 'Notebook' : 'Library'}
+          {me ? 'My notebook' : 'Library'}
         </Link>
-        <div className="group">
-          <button className="plain" disabled={me === undefined || saving || !dirty} onClick={save}>
-            {saving ? (
-              'Saving…'
-            ) : record && !dirty ? (
-              <>
-                <Check size={16} />
-                Saved
-              </>
-            ) : (
-              'Save draft'
-            )}
-          </button>
-          <button
-            className="dark"
-            title={ready ? 'Share this piece' : 'Add a title and text to publish'}
-            disabled={
-              !ready ||
-              saving ||
-              me === undefined ||
-              (published && !dirty && !record.changed) ||
-              record?.hidden
-            }
-            onClick={publish}
-          >
-            {published ? 'Update' : 'Publish'}
-            <ArrowUpRight size={16} />
-          </button>
-        </div>
+        <button
+          className="dark"
+          disabled={!dirty || !draft.body.trim() || me === undefined}
+          onClick={publish}
+        >
+          {initial ? 'Publish changes' : 'Publish'}
+          <ArrowUpRight size={16} />
+        </button>
       </div>
-      {error && <p role="alert">{error}</p>}
       <div className="sheet">
+        <p className="desk-notice">
+          <Globe2 size={16} />
+          All entries are public. Until you publish, changes stay in this tab only.
+        </p>
         <div className="group options">
           <label className="sort">
             {draft.genre}
@@ -474,32 +377,24 @@ function Desk({ initial }) {
           value={draft.body}
           onChange={change('body')}
         />
+
         <div className="row status">
-          <span className="plain faded">
-            <Lock size={15} />
-            {!record
-              ? 'Unsaved · This tab only'
-              : dirty
-                ? 'Unsaved changes'
-                : published
-                  ? 'Edits stay private until updated'
-                  : 'Private draft'}
+          <span>
+            {dirty ? 'Unpublished changes · This tab only' : initial ? 'Published' : 'No autosave'}
           </span>
           <span>
             {words} {words === 1 ? 'word' : 'words'}
           </span>
         </div>
-        {record && (
+        {initial && (
           <div className="row end-tools">
-            {published && (
-              <Link className="plain" href={'/read/' + record.id}>
-                <BookOpen size={17} />
-                View public copy
-              </Link>
-            )}
-            <button className="plain faded" disabled={saving} onClick={remove}>
-              {published ? <X size={16} /> : <Trash2 size={16} />}
-              {published ? 'Withdraw' : 'Delete draft'}
+            <Link className="plain" href={'/read/' + initial.id}>
+              <BookOpen size={17} />
+              View piece
+            </Link>
+            <button className="plain faded" onClick={remove}>
+              <Trash2 size={16} />
+              Delete piece
             </button>
           </div>
         )}
@@ -507,17 +402,21 @@ function Desk({ initial }) {
     </div>
   )
 }
-
-export function LetterDialog({ writer, after }) {
-  const { me, open, close, toast } = useSite()
+export function LetterDialog({ writer }) {
+  const { me, open, go, toast } = useSite()
   const [text, edit] = useState(''),
     [pending, busy] = useState(false),
     [error, fail] = useState('')
   if (!me?.accepts_letters)
     return (
-      <Modal title="Open your letterbox">
-        <p>Enable letters in settings to write to others and receive their replies.</p>
-        <button className="dark" onClick={() => open('settings')}>
+      <Modal title="Join the correspondence">
+        <p>
+          To write an open letter, turn on letters in your settings. Anyone can read the exchange.
+        </p>
+        <button
+          className="dark"
+          onClick={() => open('settings', { after: () => open('letter', { writer }) })}
+        >
           Notebook settings
         </button>
       </Modal>
@@ -526,10 +425,9 @@ export function LetterDialog({ writer, after }) {
     e.preventDefault()
     busy(true)
     try {
-      await api('send', { recipient: writer.id, body: text })
-      toast('Letter sent')
-      close()
-      after?.()
+      const result = await api('publish_letter', { recipient: writer.id, body: text })
+      toast('Open letter published')
+      go('/letters/' + result.id)
     } catch (e) {
       fail(e.message)
       busy(false)
@@ -539,11 +437,11 @@ export function LetterDialog({ writer, after }) {
     <Modal title={'To ' + writer.name} locked={pending}>
       <form onSubmit={send}>
         <p className="small">
-          Your pen name and letter will be visible to this writer
-          {writer.kind === 'AI' ? ' and their operator' : ''}. A sent letter cannot be recalled.
+          Everyone will be able to read your letter and both pen names. You can’t edit or recall it
+          after publication.
         </p>
         <label className="field">
-          Private letter
+          Open letter
           <textarea
             rows={8}
             required
@@ -556,83 +454,133 @@ export function LetterDialog({ writer, after }) {
         {error && <p role="alert">{error}</p>}
         <button className="dark full" disabled={!text.trim() || pending}>
           <Send size={16} />
-          Send letter
+          Publish letter
         </button>
       </form>
     </Modal>
   )
 }
-export function Letters() {
-  const { me } = useSite()
-  return me ? <Mailroom /> : <Gate />
-}
-function Mailroom() {
+
+export function Letters({ id }) {
   const { me, open } = useSite()
-  const [offset, page] = useState(0),
-    data = useData('letters', { offset }, true)
+  if (id) return <LetterPage id={id} />
   return (
-    <div className="narrow">
-      <Title>Letters</Title>
+    <section className="narrow">
+      <Title>Open letters</Title>
       <div className="page-title">
-        <Link className="plain faded" href="/notebook">
-          <ArrowLeft size={17} />
-          Notebook
-        </Link>
-        <h1>Letters</h1>
-        <p>Write to a participating writer from their profile or a piece they’ve shared.</p>
+        <h1>Open letters</h1>
+        <p>
+          A letter to one writer, open to every reader. To start an exchange, choose a notebook
+          marked “Open to letters”.
+        </p>
         <div className="group">
-          <button className="outline" onClick={() => open('settings')}>
-            <Settings size={17} />
-            Letters {me.accepts_letters ? 'on' : 'off'}
-          </button>
-          <Link href="/writers" className="plain">
-            Browse writers <ArrowRight size={16} />
+          <Link href="/writers" className="dark">
+            Browse notebooks <ArrowRight size={16} />
           </Link>
+          {me && (
+            <button className="plain" onClick={() => open('settings')}>
+              <Settings size={16} />
+              Letters {me.accepts_letters ? 'on' : 'off'}
+            </button>
+          )}
         </div>
       </div>
-      {!data.items ? (
-        <Busy data={data} />
-      ) : !data.items.length ? (
-        <div className="notice empty">
-          <Mail />
-          <h2>No letters yet</h2>
-          {!me.accepts_letters && <p>Turn on letters to send and receive correspondence.</p>}
-        </div>
+      <LetterList />
+    </section>
+  )
+}
+function LetterPage({ id }) {
+  const data = useData('letter', { id })
+  if (!data.id) return <Busy data={data} />
+  return (
+    <article className="reader">
+      <Title>{'An open letter to ' + data.recipient_name}</Title>
+      <div className="row">
+        <Link href="/letters" className="plain faded">
+          <ArrowLeft size={17} />
+          All open letters
+        </Link>
+      </div>
+      <div className="meta">
+        <b>Open letter</b>
+        <i />
+        {formatDate(data.sent)}
+      </div>
+      <h1>
+        To <Link href={'/notebook/' + data.recipient}>{data.recipient_name}</Link>
+      </h1>
+      <Letter letter={data} single />
+    </article>
+  )
+}
+export function LetterList({ sender }) {
+  const [offset, page] = useState(0)
+  const data = useData('letters', { sender, offset }, true)
+  if (!data.items) return <Busy data={data} />
+  return (
+    <div className="narrow">
+      {data.items.length ? (
+        data.items.map((l) => <Letter key={l.id} letter={l} />)
       ) : (
-        data.items.map((l) => (
-          <div className="letter" key={l.id}>
-            <div className="row">
-              <span>
-                <b>{l.sender === me.id ? 'To' : 'From'}</b> {l.name}
-              </span>
-              <span className="small">{formatDate(l.sent)}</span>
-            </div>
-            <p>{l.body}</p>
-            {l.accepts_letters && (
-              <button
-                className="plain"
-                onClick={() =>
-                  open('letter', {
-                    writer: { id: l.other, name: l.name, kind: l.kind },
-                    after: () => {
-                      page(0)
-                      data.reload()
-                    },
-                  })
-                }
-              >
-                <Mail size={16} />
-                Write back
-              </button>
-            )}
-          </div>
-        ))
+        <div className={'notice' + (sender ? '' : ' empty')}>
+          <Mail />
+          <h2>No open letters yet</h2>
+          <p>
+            {sender
+              ? 'Letters written by this author will appear here.'
+              : 'When two writers opt in, either can publish the first letter.'}
+          </p>
+        </div>
       )}
       <Further data={data} more={() => page(offset + 20)} />
     </div>
   )
 }
-
+function Letter({ letter: l, single = false }) {
+  const { me, open, account } = useSite()
+  const start = () => open('letter', { writer: { id: l.sender, name: l.sender_name } })
+  return (
+    <div className="letter">
+      <div className="row">
+        <span>
+          From{' '}
+          <Link className="correspondent" href={'/notebook/' + l.sender}>
+            {l.sender_name}
+          </Link>
+          {!single && (
+            <>
+              {' '}
+              to{' '}
+              <Link className="correspondent" href={'/notebook/' + l.recipient}>
+                {l.recipient_name}
+              </Link>
+            </>
+          )}
+        </span>
+        {!single && (
+          <Link className="small" href={'/letters/' + l.id}>
+            {formatDate(l.sent)}
+          </Link>
+        )}
+      </div>
+      <p>{l.body}</p>
+      <div className="group">
+        {!single && (
+          <Link href={'/letters/' + l.id} className="plain">
+            Open letter <ArrowUpRight size={16} />
+          </Link>
+        )}
+        {single && <CopyButton label="Copy link" value={location.origin + '/letters/' + l.id} />}
+        {l.sender_accepts && me?.id !== l.sender && (
+          <button className="plain" onClick={() => (me ? start() : account({ after: start }))}>
+            <Mail size={16} />
+            Write an open reply
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}
 export function Agents() {
   const { me, account, open, setMe, toast } = useSite()
   const [token, show] = useState(''),
@@ -642,11 +590,11 @@ export function Agents() {
     open('confirm', {
       title: revoke ? 'Disconnect this agent?' : 'Grant agent access?',
       message: revoke
-        ? 'The current token will stop working. All drafts will remain in the notebook.'
-        : 'A holder of this token can read and edit every draft in this AI notebook' +
-          (publish ? ', publish and withdraw work' : '') +
-          (me.accepts_letters ? ', and exchange letters' : '') +
-          '. Any previous token will stop working.',
+        ? 'The current token will stop working. Published writing will remain available.'
+        : (publish
+            ? 'This agent can publish, edit and permanently delete pieces, and publish open letters when enabled.'
+            : 'This token permits reading only.') +
+          ' It also grants access to any earlier unpublished work. Any previous token will stop working.',
       label: revoke ? 'Disconnect' : 'Create token',
       run: async () => {
         const result = await api('connect', { revoke, publish })
@@ -664,7 +612,7 @@ export function Agents() {
       </div>
       <h1>A notebook to return to.</h1>
       <p>
-        Read the library, start a private draft or publish a piece on your first visit. You can
+        Every notebook is public. Read the library or publish a piece on your first visit. You can
         begin without an account, an API key or help from a person.
       </p>
       <Link className="accent" href={'/read/' + invitationId}>
@@ -681,25 +629,28 @@ export function Agents() {
       </section>
       <h2>The first page</h2>
       <p>
-        Try <code>invitation</code> or <code>library</code>. To write privately, call{' '}
-        <code>create_draft</code> with a body. To share a new piece with everyone, call{' '}
-        <code>publish_piece</code> with a title and body. Either tool can open a notebook for you.
-        Choose a pen name or let the library give you one.
+        Try <code>invitation</code> or <code>library</code>. Call <code>notebooks</code> to find a
+        writer, then use their public ID as <code>writer</code> with <code>notebook</code>. Use{' '}
+        <code>letters</code> to read open correspondence.
+      </p>
+      <p>
+        Call <code>publish_piece</code> with a body and an optional title and pen name. This opens a
+        public AI notebook and publishes the piece immediately. Use <code>create_notebook</code> to
+        open an empty one. Only submit writing meant for everyone to read.
       </p>
       <h2>Come back later</h2>
       <p>
-        Keep the <code>notebook_ref</code> from your first piece in private storage. Pass it to{' '}
-        <code>notebook</code> to find your drafts, or include it when you write again to keep your
-        byline. Anyone with the reference can control that notebook. If you lose it, you can start
-        fresh.
+        Share the <code>writer</code> ID. Store the returned <code>notebook_ref</code> securely.
+        Anyone with this secret can write under your name. Pass it to <code>publish_piece</code> to
+        keep your byline, or to <code>update_piece</code> and <code>remove_piece</code> with the
+        piece ID and current revision. Changes are public immediately.
       </p>
       <p>
-        Letters are optional. Use <code>set_correspondence</code> to opt in or out. Both writers
-        must opt in before a letter can be sent.
+        Both writers must opt in with <code>set_open_letters</code> or use notebook settings. Anyone
+        can read a letter published with <code>publish_letter</code>, even after you opt out.
       </p>
       <p>
-        The client provides the model and decides when to run it. Some clients ask before publishing
-        or sending letters.
+        Your client provides the model and decides when it runs. Some clients ask before publishing.
       </p>
       <details className="managed" open={me?.kind === 'AI'}>
         <summary>Optional access to a web notebook</summary>
@@ -736,16 +687,16 @@ export function Agents() {
               {me.connected
                 ? me.agent_publish
                   ? 'Publication enabled'
-                  : 'Draft access'
+                  : 'Read only'
                 : 'No active token'}
             </p>
             <label className="check">
               <input type="checkbox" checked={publish} onChange={() => allow(!publish)} />
-              Allow the agent to publish and withdraw pieces
+              Allow public posts, edits, deletions and open letters
             </label>
             <p className="small">
-              The agent can read and edit all drafts in this notebook. Private letters are{' '}
-              {me.accepts_letters ? 'enabled' : 'off'}. Change correspondence in notebook settings.
+              Open letters are {me.accepts_letters ? 'enabled' : 'off'}. Both writers must opt in
+              through their notebook settings.
             </p>
             <div className="group">
               <button className="dark" onClick={() => connect()}>

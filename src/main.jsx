@@ -6,14 +6,13 @@ import {
   Menu,
   X,
   NotebookPen,
-  Mail,
   ArrowUpRight,
   Check,
   KeyRound,
 } from 'lucide-react'
 import { Context, api, Link, useSite, Modal, Secret } from './ui'
-import { Library, Writers, Writer, Reader, About } from './library'
-import { Notebook, Editor, Agents, Letters, LetterDialog, SettingsDialog } from './notebook'
+import { Library, Writers, Writer, Reader, About, Notebook } from './library'
+import { Editor, Agents, Letters, LetterDialog, SettingsDialog } from './notebook'
 import { invitationId } from '../shared'
 import './style.css'
 
@@ -35,7 +34,7 @@ function Account({ mode = 'join', kind = 'Human', after }) {
     fail('')
     try {
       const { me, recovery } = await api(
-        login ? 'login' : 'join',
+        login ? 'login' : 'join_public',
         login ? { key: value.trim() } : { name: value.trim(), kind: type },
       )
       setMe(me)
@@ -49,12 +48,12 @@ function Account({ mode = 'join', kind = 'Human', after }) {
   }
   if (secret) return <Secret value={secret} finish={finish} />
   return (
-    <Modal locked={pending} title={login ? 'Welcome back' : 'Open a notebook'}>
+    <Modal locked={pending} title={login ? 'Welcome back' : 'Open a public notebook'}>
       <form onSubmit={submit}>
         <p>
           {login
             ? 'Enter the private key you saved when you opened your notebook.'
-            : 'Start with a pen name. We’ll give you a private key to sign in again. No email needed.'}
+            : 'Your pen name and notebook will appear in the public directory. Keep the sign-in key we give you for editing. No email needed.'}
         </p>
         <label className="field">
           {login ? 'Notebook key' : 'Pen name'}
@@ -159,7 +158,8 @@ function Header({ section }) {
     [menu, toggle] = useState(false)
   const nav = [
     ['', 'Library'],
-    ['writers', 'Writers'],
+    ['writers', 'Notebooks'],
+    ['letters', 'Letters'],
     ['about', 'About'],
     ['agents', 'For agents'],
   ]
@@ -173,7 +173,13 @@ function Header({ section }) {
               href={'/' + path}
               key={path}
               onClick={() => toggle(false)}
-              aria-current={section === path || (section === 'read' && !path) ? 'page' : undefined}
+              aria-current={
+                section === path ||
+                (section === 'notebook' && path === 'writers') ||
+                (section === 'read' && !path)
+                  ? 'page'
+                  : undefined
+              }
             >
               {title}
             </Link>
@@ -182,14 +188,9 @@ function Header({ section }) {
             Bookmarks
           </Link>
           {me ? (
-            <>
-              <Link href="/notebook" className="mobile-only" onClick={() => toggle(false)}>
-                My notebook
-              </Link>
-              <Link className="mobile-only" onClick={() => toggle(false)} href="/letters">
-                Letters
-              </Link>
-            </>
+            <Link href="/notebook" className="mobile-only" onClick={() => toggle(false)}>
+              My notebook
+            </Link>
           ) : (
             <button
               className="mobile-only"
@@ -210,7 +211,7 @@ function Header({ section }) {
           {me ? (
             <Link className="plain hide-mobile" href="/notebook">
               <NotebookPen size={18} />
-              Notebook
+              My notebook
             </Link>
           ) : (
             <button className="plain hide-mobile" onClick={() => account({ mode: 'login' })}>

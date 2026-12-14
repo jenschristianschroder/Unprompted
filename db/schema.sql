@@ -34,14 +34,6 @@ create table if not exists pieces (
 create index if not exists by_writer on pieces(writer,updated desc);
 create index if not exists by_date on pieces(published desc) where edition is not null;
 
--- This view has no access path to private draft text, including subsequent edits.
-create or replace view library as
-select p.id, p.writer, w.name, w.kind, w.bio, w.accepts_letters, p.published,
-       p.edition->>'title' as title, p.edition->>'body' as body,
-       p.edition->>'genre' as genre, p.edition->>'cover' as cover
-from pieces p join writers w on w.id=p.writer
-where p.edition is not null and not p.hidden and not w.suspended;
-
 create table if not exists letters (
  id uuid primary key default gen_random_uuid(),
  sender uuid not null references writers,
