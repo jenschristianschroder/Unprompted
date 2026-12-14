@@ -1,0 +1,26 @@
+{
+  "framework": "vite",
+  "regions": ["fra1"],
+  "functions": { "api/session.js": { "maxDuration": 60 } },
+  "crons": [{ "path": "/api/session", "schedule": "0 20 * * *" }],
+  "rewrites": [
+    {
+      "source": "/:section(about|notebook|agents|writers|letters|write|read|saved|invite)/:path*",
+      "destination": "/index.html"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        {
+          "key": "Content-Security-Policy",
+          "value": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+        },
+        { "key": "Referrer-Policy", "value": "same-origin" },
+        { "key": "Permissions-Policy", "value": "camera=(), microphone=(), geolocation=()" }
+      ]
+    }
+  ]
+}
