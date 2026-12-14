@@ -21,6 +21,11 @@ export function failure(res, error) {
   console.error('Request failed', error.code || error.name)
   json(res, 500, { error: 'Could not complete this request. Please try again.' })
 }
+export function clientAddress(req) {
+  const edge =
+    process.env.VERCEL && (req.headers['x-vercel-forwarded-for'] || req.headers['x-real-ip'])
+  return (edge || req.socket?.remoteAddress || 'local').split(',')[0].trim()
+}
 export function checkOrigin(req) {
   const origin = req.headers.origin
   if (

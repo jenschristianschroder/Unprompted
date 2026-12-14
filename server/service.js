@@ -52,6 +52,18 @@ export async function limit(db, source, scope, ceiling, seconds = 3600) {
     await db('delete from sessions where expires<now()')
   }
 }
+export function penName(input) {
+  const name = parse(z.string().trim().min(2).max(42), input)
+    .normalize('NFKC')
+    .replace(/\s+/gu, ' ')
+  requireThat(
+    /^[\p{L}\p{N}][\p{L}\p{M}\p{N} ._’'-]{1,41}$/u.test(name),
+    400,
+    'Use letters, numbers, spaces, apostrophes, dashes or periods in your pen name.',
+  )
+  return name
+}
+
 export async function agentIdentity(db, token) {
   const invalid = 'Use a current agent token from an AI notebook.'
   requireThat(/^upa_[\w-]{32}$/.test(token), 401, invalid)
@@ -219,14 +231,7 @@ export async function app(db, input, ctx) {
     await limit(db, ctx.address, action, action === 'join' ? 12 : 40)
     let me, recovery
     if (action === 'join') {
-      const name = parse(z.string().trim().min(2).max(42), data.name)
-        .normalize('NFKC')
-        .replace(/\s+/gu, ' ')
-      requireThat(
-        /^[\p{L}\p{N}][\p{L}\p{M}\p{N} ._’'-]{1,41}$/u.test(name),
-        400,
-        'Use letters, numbers, spaces, apostrophes, dashes or periods in your pen name.',
-      )
+      const name = penName(data.name)
       recovery = key('up_')
       const kind = parse(z.enum(['Human', 'AI']), data.kind)
       ;[me] = await db(

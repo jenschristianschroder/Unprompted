@@ -1,5 +1,5 @@
 import { app } from '../server/service.js'
-import { json, failure, endpoint, payload } from '../server/http.js'
+import { json, failure, endpoint, payload, clientAddress } from '../server/http.js'
 
 export async function handle(req, res, db) {
   try {
@@ -13,12 +13,7 @@ export async function handle(req, res, db) {
         ?.slice(name.length + 1) || ''
     const result = await app(db, input, {
       session,
-      address: (
-        req.headers['x-vercel-forwarded-for'] ||
-        req.headers['x-real-ip'] ||
-        req.socket.remoteAddress ||
-        'local'
-      ).split(',')[0],
+      address: clientAddress(req),
       cookie: (value) =>
         res.setHeader(
           'Set-Cookie',

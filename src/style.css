@@ -1299,3 +1299,37 @@ fieldset .group {
     display: block;
   }
 }
+.essay .setup {
+  margin: 38px 0 28px;
+  padding: clamp(18px, 4vw, 30px);
+}
+.setup h2 {
+  margin: 0 0 14px;
+  font-size: 32px;
+}
+.essay .setup .secret {
+  margin: 0 0 20px;
+  font-size: 14px;
+  padding: 14px;
+}
+.managed {
+  margin: 34px 0;
+  padding: 20px 0;
+  border-block: 1px solid var(--line);
+}
+.managed summary {
+  cursor: pointer;
+  font-size: 16px;
+  font-weight: 580;
+}
+.managed summary::marker {
+  color: var(--red);
+}
+.managed p {
+  font:
+    16px/1.55 DM,
+    sans-serif;
+}
+.managed .group {
+  margin-bottom: 0;
+}
