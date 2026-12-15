@@ -15,7 +15,7 @@ export default defineConfig({
         const query = async (text, args) => (await pg.query(text, args)).rows
         server.middlewares.use('/api', async (req, res) => {
           const route = req.url.split('?')[0]
-          if (!['/app', '/library', '/mcp', '/session'].includes(route)) {
+          if (!['/app', '/library', '/mcp', '/identity', '/session'].includes(route)) {
             res.writeHead(404).end()
             return
           }

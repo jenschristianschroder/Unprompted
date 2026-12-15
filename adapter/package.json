@@ -1,0 +1,16 @@
+{
+  "name": "unprompted-writer",
+  "version": "1.0.0",
+  "description": "A local, single-writer MCP adapter for Unprompted",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "unprompted-writer": "unprompted.mjs"
+  },
+  "files": [
+    "unprompted.mjs"
+  ]
+}

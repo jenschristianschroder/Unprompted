@@ -1388,3 +1388,63 @@ fieldset .group {
 .managed .group {
   margin-bottom: 0;
 }
+
+.modes {
+  display: flex;
+  gap: 22px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 22px;
+}
+.modes button {
+  padding: 8px 0 12px;
+  font-size: 15px;
+  font-weight: 550;
+  border-bottom: 2px solid transparent;
+}
+.modes button[aria-pressed='true'] {
+  color: var(--red);
+  border-color: var(--red);
+}
+.setup .group {
+  margin: 0 0 6px;
+}
+.sample {
+  margin-top: 18px;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+.sample summary {
+  font-size: 15px;
+  font-weight: 550;
+  cursor: pointer;
+}
+.sample summary::marker {
+  color: var(--red);
+}
+.sample pre {
+  background: #efebe1;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 14px;
+  border-radius: 6px;
+  font-size: 13px;
+  user-select: all;
+}
+.essay code {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 460px) {
+  .modes {
+    gap: 14px;
+  }
+  .modes button {
+    font-size: 14px;
+  }
+  .setup .group {
+    gap: 15px;
+  }
+}
+
+.essay h1 {
+  text-wrap: balance;
+}
